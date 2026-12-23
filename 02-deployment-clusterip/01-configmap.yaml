@@ -1,0 +1,40 @@
+# Demo 2: template halaman HTML untuk nginx.
+# Entrypoint image nginx menjalankan envsubst pada file *.template di
+# /etc/nginx/templates, lalu menulis hasilnya ke /usr/share/nginx/html.
+# Variabel ${POD_NAME}, ${POD_NAMESPACE}, ${POD_IP}, ${NODE_NAME} berasal dari Downward API.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-clusterip-page
+  labels:
+    app: demo-clusterip
+data:
+  index.html.template: |
+    <!doctype html>
+    <html lang="id">
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Demo Kubernetes - ${POD_NAME}</title>
+        <style>
+          body { font-family: system-ui, sans-serif; max-width: 720px; margin: 48px auto; padding: 0 20px; line-height: 1.6; }
+          .card { border: 1px solid #d0d7de; border-radius: 12px; padding: 24px 28px; }
+          .pod { font-family: ui-monospace, monospace; color: #0969da; word-break: break-all; }
+          table { border-collapse: collapse; margin-top: 16px; width: 100%; }
+          td { padding: 4px 0; }
+          td:first-child { width: 110px; color: #57606a; }
+          code { font-family: ui-monospace, monospace; }
+        </style>
+      </head>
+      <body>
+        <div class="card">
+          <h1>Halo dari Pod: <span class="pod">${POD_NAME}</span></h1>
+          <p>Request ini dilayani oleh Pod <code>${POD_NAME}</code>.</p>
+          <table>
+            <tr><td>Namespace</td><td><code>${POD_NAMESPACE}</code></td></tr>
+            <tr><td>Pod IP</td><td><code>${POD_IP}</code></td></tr>
+            <tr><td>Node</td><td><code>${NODE_NAME}</code></td></tr>
+          </table>
+        </div>
+      </body>
+    </html>

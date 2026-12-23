@@ -4,15 +4,33 @@ Kumpulan manifest YAML untuk demo enam pola dasar Kubernetes:
 
 | # | Demo | Folder | Isi |
 |---|------|--------|-----|
-| 1 | Pod | `01-pod/` | Pod mandiri |
-| 2 | Deployment + Service ClusterIP | `02-deployment-clusterip/` | Deployment (2 replika) + Service ClusterIP |
-| 3 | Deployment + Service NodePort | `03-deployment-nodeport/` | Deployment (2 replika) + Service NodePort (`30080`) |
-| 4 | ConfigMap + Deployment + Service | `04-deployment-configmap-service/` | ConfigMap + Deployment (2 replika) + Service ClusterIP |
+| 1 | Pod | `01-pod/` | ConfigMap template halaman + Pod (halaman menampilkan nama Pod) |
+| 2 | Deployment + Service ClusterIP | `02-deployment-clusterip/` | ConfigMap template + Deployment (2 replika) + Service ClusterIP; tiap Pod menampilkan namanya |
+| 3 | Deployment + Service NodePort | `03-deployment-nodeport/` | ConfigMap template + Deployment (2 replika) + Service NodePort (`30080`); untuk uji load balancing |
+| 4 | ConfigMap + Deployment + Service | `04-deployment-configmap-service/` | ConfigMap template + Deployment (2 replika) + Service ClusterIP |
 | 5 | ConfigMap + Secret + Deployment + Service | `05-deployment-secret-service/` | ConfigMap nginx + Secret (2 cara pengisian) + Deployment (2 replika) + Service ClusterIP |
 | 6 | PV + PVC + Deployment + Service | `06-deployment-pv-pvc-service/` | PV + PVC + Deployment (1 replika) + Service ClusterIP |
 
 Semua resource dibuat di namespace `default` dan memakai label `app: <nama-demo>`.
-Image yang dipakai: `nginx:1.27-alpine` dan `busybox:1.36` (initContainer pada demo 6).
+Image yang dipakai: `nginx:1.27-alpine` dan `busybox:1.36` (initContainer demo 6 dan Pod uji load balancing).
+
+## Cara nginx membaca nama Pod
+
+Pada demo 1-5, container nginx membaca identitas Pod-nya sendiri lewat **Downward API**:
+
+```yaml
+env:
+  - name: POD_NAME
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.name
+```
+
+Variabel lain yang ikut diisi: `POD_NAMESPACE` (`metadata.namespace`), `POD_IP` (`status.podIP`), dan `NODE_NAME` (`spec.nodeName`).
+
+Nilai tersebut dimasukkan ke template `index.html.template` di ConfigMap oleh script entrypoint resmi image nginx (`envsubst`) saat container start, lalu ditulis ke `/usr/share/nginx/html/index.html` (diatur lewat env `NGINX_ENVSUBST_OUTPUT_DIR`). Hasilnya, setiap Pod menampilkan namanya sendiri di halaman web.
+
+Demo 6 sengaja tidak memakai pola ini karena halaman web-nya dibuat sekali dan disimpan di PV untuk mendemonstrasikan persistensi data.
 
 ## Prasyarat
 
@@ -26,13 +44,16 @@ Image yang dipakai: `nginx:1.27-alpine` dan `busybox:1.36` (initContainer pada d
 .
 ├── README.md
 ├── 01-pod/
-│   └── pod.yaml
+│   ├── 01-configmap.yaml
+│   └── 02-pod.yaml
 ├── 02-deployment-clusterip/
-│   ├── 01-deployment.yaml
-│   └── 02-service.yaml
+│   ├── 01-configmap.yaml
+│   ├── 02-deployment.yaml
+│   └── 03-service.yaml
 ├── 03-deployment-nodeport/
-│   ├── 01-deployment.yaml
-│   └── 02-service.yaml
+│   ├── 01-configmap.yaml
+│   ├── 02-deployment.yaml
+│   └── 03-service.yaml
 ├── 04-deployment-configmap-service/
 │   ├── 01-configmap.yaml
 │   ├── 02-deployment.yaml
@@ -65,10 +86,10 @@ Tunggu sampai `STATUS` bernilai `Running` dan `READY` bernilai `1/1`. Di termina
 ```bash
 kubectl port-forward pod/demo-pod 8080:80
 # buka http://localhost:8080 atau jalankan:
-curl http://localhost:8080
+curl -s http://localhost:8080 | grep -o 'demo-pod'
 ```
 
-Pod ini berdiri sendiri tanpa controller. Jika dihapus, Pod tidak akan dibuat ulang otomatis.
+Halaman menampilkan **"Halo dari Pod: demo-pod"** beserta namespace, Pod IP, dan nama node. Pod ini berdiri sendiri tanpa controller; jika dihapus, Pod tidak akan dibuat ulang otomatis.
 
 ---
 
@@ -76,11 +97,22 @@ Pod ini berdiri sendiri tanpa controller. Jika dihapus, Pod tidak akan dibuat ul
 
 ```bash
 kubectl apply -f 02-deployment-clusterip/
-kubectl get deployment,service,pod -l app=demo-clusterip
+kubectl get deployment,service,pod -l app=demo-clusterip -o wide
 
 kubectl port-forward svc/demo-clusterip 8080:80
-curl http://localhost:8080
+curl -s http://localhost:8080 | grep -o 'demo-clusterip-[a-z0-9-]*' | head -n 1
 ```
+
+Halaman menampilkan nama Pod yang sedang melayani request. `kubectl port-forward svc/...` memilih satu Pod untuk sesi port-forward tersebut, jadi hasilnya bisa tetap sama selama port-forward yang sama dipakai.
+
+Untuk menguji load balancing lewat Service `ClusterIP` dari dalam cluster, jalankan Pod sementara:
+
+```bash
+kubectl run load-test --rm -i --restart=Never --image=busybox:1.36 -- \
+  sh -c 'for i in 1 2 3 4 5 6; do wget -qO- http://demo-clusterip | grep -o "demo-clusterip-[a-z0-9-]*" | head -n 1; done'
+```
+
+Setiap `wget` membuka koneksi baru sehingga backend bisa berganti-ganti antara kedua Pod.
 
 Yang bisa dicoba:
 
@@ -90,25 +122,61 @@ Yang bisa dicoba:
 
 ---
 
-## 3. Deployment + Service NodePort
+## 3. Deployment + Service NodePort (uji load balancing)
 
 ```bash
 kubectl apply -f 03-deployment-nodeport/
-kubectl get deployment,service,pod -l app=demo-nodeport
+kubectl get deployment,service,pod -l app=demo-nodeport -o wide
+kubectl get endpoints demo-nodeport
 
 # lihat IP node
 kubectl get nodes -o wide
 ```
 
-Akses dari luar cluster:
+`kubectl get endpoints demo-nodeport` akan menunjukkan dua backend Pod. Akses dari luar cluster:
 
 ```bash
 curl http://<IP-NODE>:30080
 ```
 
 - Di **minikube**, gunakan `minikube service demo-nodeport --url`.
-- Di **kind**, NodePort tidak otomatis terbuka ke host. Gunakan `kubectl port-forward svc/demo-nodeport 8080:80` atau tambahkan `extraPortMappings` saat membuat cluster.
-- Jika port `30080` sudah dipakai Service lain, ganti nilai `nodePort` di `03-deployment-nodeport/02-service.yaml` dengan port lain di rentang `30000-32767`.
+- Di **kind**, NodePort tidak otomatis terbuka ke host. Gunakan tes in-cluster di bawah atau tambahkan `extraPortMappings` saat membuat cluster.
+- Jika port `30080` sudah dipakai Service lain, ganti nilai `nodePort` di `03-deployment-nodeport/03-service.yaml` dengan port lain di rentang `30000-32767`.
+
+### Melihat backend berganti-ganti
+
+Jalankan `curl` berulang ke endpoint NodePort (setiap `curl` membuka koneksi TCP baru):
+
+```bash
+for i in $(seq 1 10); do
+  curl -s http://<IP-NODE>:30080 | grep -o 'demo-nodeport-[a-z0-9-]*' | head -n 1
+done
+```
+
+Contoh output:
+
+```text
+demo-nodeport-7c9d8f6b5d-abcde
+demo-nodeport-7c9d8f6b5d-fghij
+demo-nodeport-7c9d8f6b5d-abcde
+demo-nodeport-7c9d8f6b5d-fghij
+...
+```
+
+Nama Pod yang muncul bisa dicocokkan dengan `kubectl get pods -l app=demo-nodeport`.
+
+Kalau NodePort tidak bisa diakses langsung dari laptop (mis. kind), uji lewat Service dari dalam cluster:
+
+```bash
+kubectl run load-test --rm -i --restart=Never --image=busybox:1.36 -- \
+  sh -c 'for i in 1 2 3 4 5 6 7 8; do wget -qO- http://demo-nodeport | grep -o "demo-nodeport-[a-z0-9-]*" | head -n 1; done'
+```
+
+Catatan:
+
+- kube-proxy memilih backend per koneksi baru. Di mode **iptables** pilihannya acak (bisa muncul Pod yang sama beberapa kali), di mode **IPVS** biasanya bergiliran. Jadi hasilnya **berubah-ubah**, bukan dijamin selalu selang-seling.
+- `kubectl port-forward svc/demo-nodeport 8080:80` **tidak cocok** untuk melihat pergantian backend: port-forward terikat ke satu Pod selama sesi. Gunakan NodePort langsung atau tes in-cluster di atas.
+- Browser bisa memakai koneksi keep-alive sehingga terlihat selalu dapat Pod yang sama. Gunakan `curl` loop, hard reload, atau private window.
 
 ---
 
@@ -120,22 +188,22 @@ kubectl get configmap demo-config
 kubectl get pod -l app=demo-config
 
 kubectl port-forward svc/demo-config 8080:80
-curl http://localhost:8080
+curl -s http://localhost:8080 | grep -o 'demo-config-[a-z0-9-]*' | head -n 1
 ```
 
-Halaman yang tampil berisi teks **"Halo dari ConfigMap!"** karena `index.html` dari ConfigMap di-mount ke `/usr/share/nginx/html` di container nginx.
+Halaman yang tampil berisi **"Halo dari Pod: demo-config-..."** dan teks bahwa halaman berasal dari ConfigMap `demo-config`. Template `index.html.template` dari ConfigMap di-render oleh entrypoint nginx dengan `envsubst`, memakai env `POD_NAME` dari Downward API.
 
 Mencoba mengubah konfigurasi:
 
 ```bash
 kubectl edit configmap demo-config
-# ubah isi data.index.html, lalu simpan
+# ubah isi data.index.html.template, lalu simpan
 
 kubectl rollout restart deployment/demo-config
 kubectl rollout status deployment/demo-config
 ```
 
-Setelah itu jalankan ulang `curl http://localhost:8080` (port-forward tetap bisa dipakai). `rollout restart` memastikan semua Pod memakai isi ConfigMap yang baru.
+Setelah itu jalankan ulang `curl` (port-forward tetap bisa dipakai). `rollout restart` diperlukan karena halaman di-render saat container start.
 
 ---
 
@@ -158,22 +226,26 @@ Di terminal lain:
 # tanpa kredensial -> 401 Unauthorized
 curl -i http://localhost:8080/
 
-# dengan kredensial -> 200 OK
+# dengan kredensial -> 200 OK, halaman menampilkan nama Pod
 curl -i -u admin:demo123 http://localhost:8080/
+curl -s -u admin:demo123 http://localhost:8080/ | grep -o 'demo-secret-[a-z0-9-]*' | head -n 1
 ```
 
 Kredensial demo: **`admin` / `demo123`**.
 
 ### Pembagian resource
 
-- **`01-configmap.yaml`** (`ConfigMap` `demo-nginx-config`) menyimpan `default.conf` untuk nginx: mengaktifkan Basic Auth di `/` dan membuka `/healthz` tanpa auth untuk probe. File ini di-mount ke `/etc/nginx/conf.d/default.conf`.
+- **`01-configmap.yaml`** (`ConfigMap` `demo-nginx-config`) menyimpan data non-sensitif:
+  - `default.conf`: konfigurasi nginx yang mengaktifkan Basic Auth di `/` dan membuka `/healthz` tanpa auth untuk probe; di-mount ke `/etc/nginx/conf.d/default.conf`.
+  - `index.html.template`: template halaman yang menampilkan nama Pod; di-render `envsubst` ke `/usr/share/nginx/html/index.html`.
 - **`02-secret.yaml`** (`Secret` `demo-secret`) menyimpan kredensial dan menunjukkan **dua cara mengisi Secret**:
   1. **`data` — base64 langsung.** Key `username` dan `password` ditulis dalam bentuk base64:
      - `username: YWRtaW4=` (isi asli: `admin`, dari `printf 'admin' | base64`)
      - `password: ZGVtbzEyMw==` (isi asli: `demo123`, dari `printf 'demo123' | base64`)
   2. **`stringData` — teks biasa/manual.** Key `htpasswd` ditulis sebagai teks biasa berisi hash APR1 untuk Basic Auth nginx; Kubernetes otomatis meng-encode-nya ke base64 saat Secret disimpan.
 - **`03-deployment.yaml`**:
-  - Me-mount `default.conf` dari ConfigMap.
+  - Mengisi env `POD_NAME`, `POD_NAMESPACE`, `POD_IP`, `NODE_NAME` dari Downward API.
+  - Me-mount `default.conf` dan `index.html.template` dari ConfigMap; entrypoint nginx me-render halaman dengan nama Pod.
   - Me-mount key `htpasswd` dari Secret ke `/etc/nginx/auth/htpasswd`; file inilah yang dipakai nginx untuk memverifikasi login Basic Auth.
   - Meng-inject key `username` dan `password` dari Secret sebagai environment variable `DEMO_USERNAME` dan `DEMO_PASSWORD` (untuk menunjukkan bahwa hasil base64 di `data` juga bisa dibaca).
 

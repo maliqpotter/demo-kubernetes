@@ -1,5 +1,7 @@
 # Demo 5: Deployment yang memakai ConfigMap dan Secret.
-# - ConfigMap demo-nginx-config -> di-mount sebagai /etc/nginx/conf.d/default.conf
+# - ConfigMap demo-nginx-config:
+#     * default.conf        -> /etc/nginx/conf.d/default.conf (konfigurasi + Basic Auth)
+#     * index.html.template -> di-render envsubst ke /usr/share/nginx/html/index.html
 # - Secret demo-secret:
 #     * htpasswd (dari stringData) di-mount ke /etc/nginx/auth/htpasswd
 #     * username & password (dari data/base64) di-inject sebagai env
@@ -22,11 +24,29 @@ spec:
       containers:
         - name: nginx
           image: nginx:1.27-alpine
-          ports:
-            - name: http
-              containerPort: 80
-              protocol: TCP
           env:
+            # Downward API: nginx bisa membaca identitas Pod-nya sendiri.
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            # Entrypoint nginx menjalankan envsubst untuk *.template di
+            # /etc/nginx/templates dan menulis hasilnya ke direktori ini.
+            - name: NGINX_ENVSUBST_OUTPUT_DIR
+              value: /usr/share/nginx/html
+            # Dari Secret demo-secret (key username & password di field data/base64).
             - name: DEMO_USERNAME
               valueFrom:
                 secretKeyRef:
@@ -37,6 +57,10 @@ spec:
                 secretKeyRef:
                   name: demo-secret
                   key: password
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
           readinessProbe:
             httpGet:
               path: /healthz
@@ -60,6 +84,10 @@ spec:
             - name: nginx-config
               mountPath: /etc/nginx/conf.d/default.conf
               subPath: default.conf
+              readOnly: true
+            - name: nginx-config
+              mountPath: /etc/nginx/templates/index.html.template
+              subPath: index.html.template
               readOnly: true
             - name: auth
               mountPath: /etc/nginx/auth
