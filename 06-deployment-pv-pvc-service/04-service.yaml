@@ -1,0 +1,18 @@
+# Service ClusterIP untuk Deployment demo-persistent.
+# Akses dari laptop:
+#   kubectl port-forward svc/demo-persistent 8080:80
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-persistent
+  labels:
+    app: demo-persistent
+spec:
+  type: ClusterIP
+  selector:
+    app: demo-persistent
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http

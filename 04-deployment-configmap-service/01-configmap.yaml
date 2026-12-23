@@ -1,0 +1,23 @@
+# Demo 4: ConfigMap berisi halaman HTML yang di-mount ke container nginx.
+# Setelah mengubah ConfigMap, jalankan:
+#   kubectl rollout restart deployment/demo-config
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-config
+  labels:
+    app: demo-config
+data:
+  index.html: |
+    <!doctype html>
+    <html lang="id">
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Demo ConfigMap</title>
+      </head>
+      <body>
+        <h1>Halo dari ConfigMap!</h1>
+        <p>Halaman ini berasal dari ConfigMap <code>demo-config</code>.</p>
+      </body>
+    </html>

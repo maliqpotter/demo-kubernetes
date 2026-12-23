@@ -1,0 +1,18 @@
+# Service ClusterIP: hanya bisa diakses dari dalam cluster.
+# Untuk mencoba dari laptop:
+#   kubectl port-forward svc/demo-clusterip 8080:80
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-clusterip
+  labels:
+    app: demo-clusterip
+spec:
+  type: ClusterIP
+  selector:
+    app: demo-clusterip
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http

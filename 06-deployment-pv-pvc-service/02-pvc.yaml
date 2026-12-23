@@ -1,0 +1,16 @@
+# Demo 6: PersistentVolumeClaim yang terikat ke PV demo-pv.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: demo-pvc
+  labels:
+    app: demo-persistent
+spec:
+  accessModes:
+    - ReadWriteOnce
+  volumeMode: Filesystem
+  storageClassName: manual
+  volumeName: demo-pv
+  resources:
+    requests:
+      storage: 1Gi

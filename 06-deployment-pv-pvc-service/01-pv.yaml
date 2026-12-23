@@ -1,0 +1,20 @@
+# Demo 6: PersistentVolume statis dengan hostPath.
+# Catatan: hostPath cocok untuk demo single-node (minikube/kind/Docker Desktop).
+# Untuk cluster multi-node atau produksi, gunakan StorageClass dan storage jaringan.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: demo-pv
+  labels:
+    app: demo-persistent
+spec:
+  capacity:
+    storage: 1Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: manual
+  hostPath:
+    path: /tmp/demo-kubernetes-pv
+    type: DirectoryOrCreate

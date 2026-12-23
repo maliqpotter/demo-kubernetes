@@ -1,0 +1,28 @@
+# Demo 5: ConfigMap untuk konfigurasi nginx (data non-sensitif).
+# Basic Auth di location / membaca file htpasswd yang berasal dari Secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-nginx-config
+  labels:
+    app: demo-secret
+data:
+  default.conf: |
+    server {
+        listen 80;
+        server_name _;
+
+        # Endpoint tanpa autentikasi untuk readiness/liveness probe.
+        location = /healthz {
+            access_log off;
+            default_type text/plain;
+            return 200 "ok\n";
+        }
+
+        location / {
+            root /usr/share/nginx/html;
+            index index.html;
+            auth_basic "Demo Secret - Basic Auth";
+            auth_basic_user_file /etc/nginx/auth/htpasswd;
+        }
+    }

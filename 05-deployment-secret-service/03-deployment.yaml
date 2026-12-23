@@ -1,0 +1,77 @@
+# Demo 5: Deployment yang memakai ConfigMap dan Secret.
+# - ConfigMap demo-nginx-config -> di-mount sebagai /etc/nginx/conf.d/default.conf
+# - Secret demo-secret:
+#     * htpasswd (dari stringData) di-mount ke /etc/nginx/auth/htpasswd
+#     * username & password (dari data/base64) di-inject sebagai env
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-secret
+  labels:
+    app: demo-secret
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: demo-secret
+  template:
+    metadata:
+      labels:
+        app: demo-secret
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          env:
+            - name: DEMO_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: demo-secret
+                  key: username
+            - name: DEMO_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: demo-secret
+                  key: password
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+              readOnly: true
+            - name: auth
+              mountPath: /etc/nginx/auth
+              readOnly: true
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: demo-nginx-config
+        - name: auth
+          secret:
+            secretName: demo-secret
+            items:
+              - key: htpasswd
+                path: htpasswd
+            defaultMode: 0444
